@@ -32,44 +32,56 @@ def get_krw_to_twd_rate():
 
 # ================= 2. 爬取 garakprice.com 價格 =================
 def fetch_garak_prices():
-    url = "https://www.garakprice.com/"
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-    }
-    res = requests.get(url, headers=headers, timeout=20)
-    res.encoding = "utf-8"
-    soup = BeautifulSoup(res.text, "html.parser")
+  url = "https://www.garakprice.com/"
+  headers = {
+      "User-Agent": (
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+      )
+  }
+  res = requests.get(url, headers=headers, timeout=20)
+  res.encoding = "utf-8"
+  soup = BeautifulSoup(res.text, "html.parser")
 
-    price_2kg = None
-    price_4kg = None
-    date_label = now.strftime("%m/%d")
+  # 把整個網頁壓平成純文字，避免 HTML 巢狀 div 干擾
+  full_text = " ".join(soup.get_text(" ").split())
 
-    # 只遍歷表格的「單一列」<tr>，避免外層 <div> 把其他列混進來
-    for tr in soup.find_all("tr"):
-        cols = [" ".join(td.get_text().split()) for td in tr.find_all(["td", "th"])]
-        row_text = " ".join(cols)
+  # 直接用正規表示式精準鎖定：
+  # 포도 샤인머스캣 + (2키로 或 4키로) + ... + 특 + 緊接著的價格數字 (例如 13,257) + 日期 (例如 12/21)
+  pattern_2kg = r"샤인머스캣\s*2키로상자\s*특\s*([\d,]+)\s*(\d{2}/\d{2})?"
+  pattern_4kg = r"샤인머스캣\s*4키로상자\s*특\s*([\d,]+)\s*(\d{2}/\d{2})?"
 
-        # 必須同時包含：포도、샤인머스캣、특
-        if "포도" in row_text and "샤인머스캣" in row_text and "특" in row_text:
-            # 找出該列中所有含逗號的價格數字
-            nums = re.findall(r"\b\d{1,3}(?:,\d{3})+\b", row_text)
-            if not nums:
-                continue
-            price_val = int(nums[0].replace(",", ""))
+  m2 = re.search(pattern_2kg, full_text)
+  m4 = re.search(pattern_4kg, full_text)
 
-            # 嚴格比對規格欄（避免 2키로상자 和其他規格混淆）
-            if ("2키로상자" in row_text or "2키로" in row_text) and price_2kg is None:
-                price_2kg = price_val
-                d_match = re.search(r"\b\d{2}/\d{2}\b", row_text)
-                if d_match:
-                    date_label = d_match.group(0)
-            elif ("4키로상자" in row_text or "4키로" in row_text) and price_4kg is None:
-                price_4kg = price_val
+  # 若網頁中間有其他字（如單位/說明），用較寬鬆但限制長度的模式做備援
+  if not m2:
+    m2 = re.search(
+        r"샤인머스캣[^0-9]{0,20}2키로[^0-9]{0,20}특[^0-9]{0,15}(\d{1,3}(?:,\d{3})+)",
+        full_text,
+    )
+  if not m4:
+    m4 = re.search(
+        r"샤인머스캣[^0-9]{0,20}4키로[^0-9]{0,20}특[^0-9]{0,15}(\d{1,3}(?:,\d{3})+)",
+        full_text,
+    )
 
-    if price_2kg is None or price_4kg is None:
-        raise ValueError(f"抓取失敗：2kg={price_2kg}, 4kg={price_4kg}")
+  if not m2 or not m4:
+    # 若還是失敗，印出網頁中含有「샤인머스캣」的片段方便除錯
+    snippets = re.findall(r".{0,10}샤인머스캣.{0,50}", full_text)
+    print("網頁中含 샤인머스캣 的片段：", snippets[:5])
+    raise ValueError(
+        f"抓取失敗：2kg={'找到' if m2 else 'None'}, 4kg={'找到' if m4 else 'None'}"
+    )
 
-    return price_2kg, price_4kg, date_label
+  price_2kg = int(m2.group(1).replace(",", ""))
+  price_4kg = int(m4.group(1).replace(",", ""))
+  date_label = (
+      m2.group(2)
+      if (m2.lastindex and m2.lastindex >= 2 and m2.group(2))
+      else now.strftime("%m/%d")
+  )
+
+  return price_2kg, price_4kg, date_label
 
 
 # ================= 3. 更新歷史紀錄 CSV =================
