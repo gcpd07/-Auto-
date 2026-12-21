@@ -34,9 +34,7 @@ def get_krw_to_twd_rate():
 def fetch_garak_prices():
     url = "https://www.garakprice.com/"
     headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-        )
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
     }
     res = requests.get(url, headers=headers, timeout=20)
     res.encoding = "utf-8"
@@ -46,29 +44,30 @@ def fetch_garak_prices():
     price_4kg = None
     date_label = now.strftime("%m/%d")
 
-    # 遍歷網頁表格或區塊尋找「포도」「샤인머스캣」「특」
-    rows = soup.find_all(["tr", "div", "li"])
-    for row in rows:
-        text = " ".join(row.get_text().split())
-        if "포도" in text and "샤인머스캣" in text and "특" in text:
-            # 擷取價格數字（例如 13,257 或 30,453）
-            nums = re.findall(r"\b\d{1,3}(?:,\d{3})+\b", text)
+    # 只遍歷表格的「單一列」<tr>，避免外層 <div> 把其他列混進來
+    for tr in soup.find_all("tr"):
+        cols = [" ".join(td.get_text().split()) for td in tr.find_all(["td", "th"])]
+        row_text = " ".join(cols)
+
+        # 必須同時包含：포도、샤인머스캣、특
+        if "포도" in row_text and "샤인머스캣" in row_text and "특" in row_text:
+            # 找出該列中所有含逗號的價格數字
+            nums = re.findall(r"\b\d{1,3}(?:,\d{3})+\b", row_text)
             if not nums:
                 continue
             price_val = int(nums[0].replace(",", ""))
 
-            if "2키로" in text and price_2kg is None:
+            # 嚴格比對規格欄（避免 2키로상자 和其他規格混淆）
+            if ("2키로상자" in row_text or "2키로" in row_text) and price_2kg is None:
                 price_2kg = price_val
-                d_match = re.search(r"\b\d{2}/\d{2}\b", text)
+                d_match = re.search(r"\b\d{2}/\d{2}\b", row_text)
                 if d_match:
                     date_label = d_match.group(0)
-            elif "4키로" in text and price_4kg is None:
+            elif ("4키로상자" in row_text or "4키로" in row_text) and price_4kg is None:
                 price_4kg = price_val
 
     if price_2kg is None or price_4kg is None:
-        raise ValueError(
-            "無法從 garakprice.com 解析到完整的 2kg 或 4kg 特級價格，請檢查網頁結構。"
-        )
+        raise ValueError(f"抓取失敗：2kg={price_2kg}, 4kg={price_4kg}")
 
     return price_2kg, price_4kg, date_label
 
