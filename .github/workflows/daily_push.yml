@@ -1,0 +1,42 @@
+name: Daily Shine Muscat Price Push
+
+on:
+  schedule:
+    # UTC 時間 05:00 = 台灣時間 13:00 每天自動執行
+    - cron: '0 5 * * *'
+  workflow_dispatch: # 允許手動點擊測試執行
+
+permissions:
+  contents: write
+
+jobs:
+  run-scraper:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Chinese Fonts
+        run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run price tracker and push to LINE
+        env:
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_TARGET_ID: ${{ secrets.LINE_TARGET_ID }}
+          IMGBB_API_KEY: ${{ secrets.IMGBB_API_KEY }}
+        run: python main.py
+
+      - name: Commit updated CSV history
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add shine_muscat_history.csv
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update daily price" && git push)
